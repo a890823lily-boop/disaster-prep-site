@@ -1,5 +1,5 @@
 /* 防災資訊網 Service Worker：預先快取所有檔案，讓 APP 離線也能開啟 */
-var CACHE_NAME = 'disaster-prep-v15';
+var CACHE_NAME = 'disaster-prep-v16';
 var PRECACHE = [
   './',
   'index.html',
@@ -7,11 +7,13 @@ var PRECACHE = [
   'rock-game.html',
   'landforms.html',
   'landforms-lab.html',
+  'rock-strata.html',
   'css/style.css',
   'css/rocks.css',
   'css/rock-game.css',
   'css/landforms.css',
   'css/landforms-lab.css',
+  'css/rock-strata.css',
   'js/main.js',
   'js/quiz.js',
   'js/rock-art.js',
@@ -21,6 +23,9 @@ var PRECACHE = [
   'js/landforms.js',
   'js/landforms-lab.js',
   'js/campus-rocks.js',
+  'js/rock-strata.js',
+  'js/vendor/three.module.min.js',
+  'js/vendor/OrbitControls.js',
   'manifest.webmanifest',
   'icons/icon.svg',
   'icons/icon-192.png',

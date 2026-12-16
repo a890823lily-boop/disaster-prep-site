@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="時間偵探：地層解謎 3D。旋轉 3D 岩塊、調查岩層、岩脈、斷層與侵蝕面，用疊置、截切、包含定律排出地層形成的先後順序。">
+  <meta name="theme-color" content="#c0392b">
+  <title>地層解謎 3D｜防災資訊網</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="防災資訊">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/rock-strata.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要內容</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="logo" aria-label="防災資訊網 首頁">
+        <span class="logo-mark" aria-hidden="true">⛑</span>
+        <span>防災資訊網</span>
+      </a>
+      <button class="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="開啟選單">
+        <span></span><span></span><span></span>
+      </button>
+      <nav id="site-nav" class="site-nav" aria-label="主選單">
+        <ul>
+          <li><a href="index.html">首頁</a></li>
+          <li><a href="index.html#contacts">緊急電話</a></li>
+          <li><a href="index.html#kit">防災包</a></li>
+          <li><a href="index.html#earthquake">地震應變</a></li>
+          <li><a href="index.html#quiz">情境挑戰</a></li>
+          <li><a href="rocks.html">認識岩石</a></li>
+          <li><a href="rock-game.html">岩石偵探</a></li>
+          <li><a href="rock-strata.html" class="active" aria-current="page">地層解謎 3D</a></li>
+          <li><a href="landforms.html">大地如何變動</a></li>
+          <li><a href="landforms-lab.html">地形實驗室</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="strata-hero">
+      <div class="container">
+        <p class="eyebrow">資優加深加廣・地質解謎</p>
+        <h1>時間偵探：地層解謎 3D</h1>
+        <p class="lead">一塊岩塊就是一本「大地的日記」。旋轉 3D 岩塊、點擊每一層調查證據，再把事件卡依照發生的先後排好。六個關卡，從疊置定律一路挑戰到包含定律！</p>
+      </div>
+    </section>
+
+    <section class="section strata-section">
+      <div class="container">
+        <div class="strata-game" id="strata-game">
+          <div class="strata-levels" role="group" aria-label="選擇關卡"></div>
+
+          <div class="strata-mission">
+            <div class="mission-head">
+              <h2 class="strata-title">第 1 關</h2>
+              <span class="strata-law"></span>
+              <span class="strata-found"></span>
+              <button type="button" class="icon-btn" id="strata-sound" aria-label="關閉聲音">🔊</button>
+            </div>
+            <p class="strata-brief"></p>
+          </div>
+
+          <div class="strata-stage">
+            <div class="strata-canvas"></div>
+            <p class="strata-tip">👆 拖曳旋轉・雙指或滾輪縮放・點一下岩層調查</p>
+            <div class="strata-views" role="group" aria-label="切換視角">
+              <button type="button" data-view="front">正面</button>
+              <button type="button" data-view="back">背面</button>
+              <button type="button" data-view="side">側面</button>
+              <button type="button" data-view="top">上方</button>
+              <button type="button" data-view="home" aria-label="回到原本視角">↺</button>
+            </div>
+            <p class="strata-caption" hidden aria-live="polite"></p>
+            <div class="strata-info" hidden role="status" aria-live="polite">
+              <button type="button" class="info-close" aria-label="關閉調查結果">✕</button>
+              <p class="info-name"></p>
+              <p class="info-text"></p>
+              <p class="info-tags"></p>
+            </div>
+            <div class="strata-nogl" hidden>
+              <p>這台裝置的瀏覽器無法顯示 3D 畫面（WebGL 沒有開啟）。請換用較新的 Chrome、Safari 或 Edge 再試一次。</p>
+            </div>
+          </div>
+
+          <div class="strata-board">
+            <h3>事件卡 <small>點卡片放進時間軸</small></h3>
+            <div class="card-pool"></div>
+            <h3>時間軸 <small>最早 → 最晚，點卡片可以拿回來</small></h3>
+            <ol class="timeline"></ol>
+            <p class="strata-feedback" aria-live="polite"></p>
+            <div class="board-actions">
+              <button type="button" class="btn btn-primary" id="strata-check" disabled>✅ 檢查順序</button>
+              <button type="button" class="btn btn-outline" id="strata-hint">💡 提示</button>
+              <button type="button" class="btn btn-outline" id="strata-clear">↩ 全部拿回</button>
+            </div>
+          </div>
+
+          <div class="strata-result" hidden>
+            <button type="button" class="info-close" id="strata-result-close" aria-label="關閉結果">✕</button>
+            <p class="result-stars" role="img"></p>
+            <h3 class="result-title"></h3>
+            <p class="result-explain"></p>
+            <ol class="result-list"></ol>
+            <p class="result-final" hidden>🎓 六關全破！你已經會用疊置、原始水平、截切、包含定律和不整合來「閱讀」大地的歷史了。下次看到路邊的岩壁，試著說出它的故事吧！</p>
+            <div class="board-actions">
+              <button type="button" class="btn btn-primary" id="strata-replay">⏳ 時光機重播</button>
+              <button type="button" class="btn btn-primary" id="strata-next">下一關 ▶</button>
+              <button type="button" class="btn btn-outline" id="strata-again">再玩一次</button>
+            </div>
+          </div>
+        </div>
+
+        <details class="strata-laws" open>
+          <summary>📖 地質偵探手冊：五條定律</summary>
+          <dl>
+            <dt>疊置定律</dt>
+            <dd>岩層沒有被翻轉時，下面的先沉積、上面的後沉積：越下面越老。</dd>
+            <dt>原始水平定律</dt>
+            <dd>沉積物在水裡會平平地堆積。看到傾斜或彎曲的岩層，表示後來發生了地殼變動。</dd>
+            <dt>截切定律</dt>
+            <dd>岩脈、斷層切過哪些岩層，就比那些岩層年輕。被它切到的先存在，切過去的後發生。</dd>
+            <dt>包含定律</dt>
+            <dd>岩石裡包著的碎塊（例如礫岩裡的礫石），一定比包住它的岩石更老。</dd>
+            <dt>不整合</dt>
+            <dd>岩層被侵蝕削平後再被新的岩層蓋住，中間的侵蝕面代表一段「沒有留下紀錄的時間」。</dd>
+          </dl>
+        </details>
+
+        <div class="teacher-notes">
+          <h2>給老師的說明</h2>
+          <ul>
+            <li><strong>連結課程</strong>：五下自然「大地如何變動」的加深加廣，延伸到岩層的形成順序（相對定年）。建議先看<a href="landforms.html">大地如何變動</a>影片、玩過<a href="rock-game.html">岩石偵探</a>認識岩石，再挑戰本遊戲。</li>
+            <li><strong>操作</strong>：拖曳旋轉岩塊、雙指或滾輪縮放；點擊岩層會顯示岩石名稱、對應的事件卡，以及「被傾斜」「被斷層錯開」等觀察線索。</li>
+            <li><strong>六個關卡</strong>：① 疊置定律（含熔岩流）② 截切定律 ③ 斷層 ④ 褶皺與不整合（背斜削平後露出老岩層）⑤ 角度不整合＋只藏在背面的岩脈（必須轉到背面）⑥ 包含定律＋接觸變質帶。</li>
+            <li><strong>思考設計</strong>：事件卡的字母每次都重新打亂，不會洩漏答案；答錯時只告訴學生「幾張放對」，不指出哪張錯，引導回到岩塊找證據。</li>
+            <li><strong>星星</strong>：一次答對且沒用提示 3 顆；答錯＋提示共 2 次以內 2 顆；其餘 1 顆。破一關才會解鎖下一關。</li>
+            <li><strong>時光機重播</strong>：破案後可以看 3D 岩塊依照正確順序一步步形成（沉積、侵入、傾斜、褶皺、斷層、侵蝕），適合投影全班一起討論。</li>
+            <li>進度存在這台裝置的瀏覽器裡。<button type="button" class="link-btn" id="strata-reset">清除全部星星重新開始</button></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>本站資訊僅供參考，實際應變請依政府單位最新公告為準。</p>
+      <p><a href="#main">回到頂端 ↑</a></p>
+    </div>
+  </footer>
+
+  <script src="js/main.js"></script>
+  <script type="module" src="js/rock-strata.js"></script>
+</body>
+</html>
