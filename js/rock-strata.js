@@ -22,6 +22,7 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     lava: { name: '玄武岩（熔岩流）', kind: '火成岩', color: '#3c3f45', desc: '火山噴出的熔岩流在當時的地表冷卻，像一層「被子」蓋在下面的岩層上。' },
     basalt: { name: '玄武岩', kind: '火成岩', color: '#30333a', desc: '黑色、顆粒很細的火成岩。岩漿沿著裂縫往上擠，冷卻後形成「岩脈」。' },
     granite: { name: '花崗岩', kind: '火成岩', color: '#e4cdc4', desc: '有粉紅、白、黑色晶體的火成岩。岩漿沿著裂縫侵入後慢慢冷卻。' },
+    gneiss: { name: '片麻岩（基盤）', kind: '變質岩', color: '#8d8478', desc: '深色與淺色礦物排成條紋的變質岩，是工坊一開始就有的「基盤」。' },
     halo: { name: '接觸變質帶', kind: '變質岩', color: '#8e9ab4', desc: '高溫岩漿把旁邊的岩石「烤」過，變成變質岩（石灰岩→大理岩、頁岩→角頁岩）。' },
     fault: { name: '斷層帶', kind: '地質構造', color: '#7a2e20', desc: '岩層在這裡斷開、沿著斷面滑動錯開。' },
     unconf: { name: '侵蝕面（不整合面）', kind: '地質構造', color: '#2a1f15', desc: '下面的岩層曾經露出地表，被風化侵蝕削平，之後才又被新的沉積物蓋住。' }
@@ -208,11 +209,11 @@ import { OrbitControls } from './vendor/OrbitControls.js';
   }
 
   /* ===== 地質歷史模擬 ===== */
-  function simulate(level, upto) {
+  // 依序執行事件；t < 1 代表「事件進行到一半」，用來做動畫
+  function simulate(events, upto) {
     var st = { units: [], surface: BASE_Y };
-    var evs = level.events;
-    var n = upto == null ? evs.length : upto;
-    for (var i = 0; i < n; i++) applyEvent(st, evs[i], i);
+    var n = upto == null ? events.length : upto;
+    for (var i = 0; i < n; i++) applyEvent(st, events[i], i, 1);
     return st;
   }
 
@@ -220,23 +221,70 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     st.units.forEach(function (u) { u.poly = u.poly.map(fn); });
   }
 
-  function applyEvent(st, ev, idx) {
+  function clipToBox(poly, top) {
+    poly = clipHalf(poly, 1, 0, -BOX.x0);
+    poly = clipHalf(poly, -1, 0, BOX.x1);
+    poly = clipHalf(poly, 0, 1, 0);
+    poly = clipHalf(poly, 0, -1, top);
+    return cleanPoly(poly);
+  }
+
+  // 垂直線 x 穿過多邊形的區段 [[y0, y1], ...]
+  function vIntervals(poly, x) {
+    var ys = [];
+    for (var i = 0; i < poly.length; i++) {
+      var p = poly[i], q = poly[(i + 1) % poly.length];
+      if ((p[0] <= x && q[0] > x) || (q[0] <= x && p[0] > x)) {
+        ys.push(p[1] + ((x - p[0]) / (q[0] - p[0])) * (q[1] - p[1]));
+      }
+    }
+    ys.sort(function (a, b) { return a - b; });
+    var out = [];
+    for (var k = 0; k + 1 < ys.length; k += 2) out.push([ys[k], ys[k + 1]]);
+    return out;
+  }
+
+  // 岩塊頂面高度（取樣），用來決定侵蝕要削到哪裡
+  function surfaceProfile(units) {
+    var prof = [];
+    for (var x = BOX.x0 + 0.02; x <= BOX.x1; x += 0.1) {
+      var top = 0;
+      units.forEach(function (u) {
+        vIntervals(u.poly, x).forEach(function (iv) { if (iv[1] > top) top = iv[1]; });
+      });
+      prof.push(Math.min(top, 3.5));
+    }
+    return prof;
+  }
+  function surfaceMin(units) { return Math.min.apply(null, surfaceProfile(units)); }
+  function surfaceMax(units) { return Math.max.apply(null, surfaceProfile(units)); }
+
+  function applyEvent(st, ev, idx, t) {
+    if (t == null) t = 1;
     var units = st.units;
     if (ev.type === 'deposit') {
       var bottom = typeof st.surface === 'number' ? st.surface : BASE_Y;
-      units.push({ poly: band(bottom, ev.top), rock: ev.rock, ev: idx, pri: 0, kind: 'layer', rot: 0, tags: [] });
-      (ev.pebbles || []).forEach(function (p) {
-        units.push({ poly: circle(p[0], p[1], p[2]), rock: 'basalt', ev: idx, pri: 2, kind: 'pebble', rot: 0, tags: [] });
-      });
-      st.surface = ev.top;
-    } else if (ev.type === 'intrude') {
-      var top = typeof st.surface === 'number' ? Math.min(ev.top, st.surface) : ev.top;
-      if (ev.halo) {
-        units.push({ poly: slab(ev.x0, ev.x1, top, ev.halo, -3.2), rock: 'halo', ev: idx, pri: 1, kind: 'halo', rot: 0, tags: [] });
+      var top = bottom + (ev.top - bottom) * t;
+      if (top - bottom > 0.002) {
+        units.push({ poly: band(bottom, top), rock: ev.rock, ev: idx, pri: 0, kind: 'layer', rot: 0, tags: [] });
       }
-      units.push({ poly: slab(ev.x0, ev.x1, top, ev.w, -3.2), rock: ev.rock, ev: idx, pri: 2, kind: 'dike', z: ev.z, rot: 0, tags: [] });
+      (ev.pebbles || []).forEach(function (p) {
+        var c = cleanPoly(clipHalf(circle(p[0], p[1], p[2]), 0, -1, top));
+        if (c.length > 2 && Math.abs(area(c)) > 1e-4) {
+          units.push({ poly: c, rock: 'basalt', ev: idx, pri: 2, kind: 'pebble', rot: 0, tags: [] });
+        }
+      });
+      st.surface = top;
+    } else if (ev.type === 'intrude') {
+      var full = typeof st.surface === 'number' ? Math.min(ev.top, st.surface) : ev.top;
+      var dtop = -3.2 + (full + 3.2) * t;
+      if (ev.halo && t > 0.35) {
+        var hw = ev.w + (ev.halo - ev.w) * Math.min(1, (t - 0.35) / 0.65);
+        units.push({ poly: slab(ev.x0, ev.x1, dtop, hw, -3.2), rock: 'halo', ev: idx, pri: 1, kind: 'halo', rot: 0, tags: [] });
+      }
+      units.push({ poly: slab(ev.x0, ev.x1, dtop, ev.w, -3.2), rock: ev.rock, ev: idx, pri: 2, kind: 'dike', z: ev.z, rot: 0, tags: [] });
     } else if (ev.type === 'tilt') {
-      var a = (ev.deg * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+      var a = (ev.deg * t * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
       mapUnits(st, function (p) {
         var x = p[0] - ev.cx, y = p[1] - ev.cy;
         return [ev.cx + x * ca - y * sa, ev.cy + x * sa + y * ca];
@@ -244,19 +292,20 @@ import { OrbitControls } from './vendor/OrbitControls.js';
       units.forEach(function (u) { u.rot += a; tag(u, '被傾斜'); });
       st.surface = null;
     } else if (ev.type === 'fold') {
+      var amp = ev.amp * t;
       mapUnits(st, function (p) {
-        return [p[0], p[1] + ev.amp * Math.cos((2 * Math.PI * p[0]) / ev.wl)];
+        return [p[0], p[1] + amp * Math.cos((2 * Math.PI * p[0]) / ev.wl)];
       });
       units.forEach(function (u) { tag(u, '被褶皺彎曲'); });
       st.surface = null;
     } else if (ev.type === 'fault') {
       var dx = ev.p2[0] - ev.p1[0], dy = ev.p2[1] - ev.p1[1];
       var len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
-      // 法向量（指向上盤一側）
       var nx = -uy, ny = ux;
-      var test = nx * (2 - ev.p1[0]) + ny * (2 - ev.p1[1]);
-      if (test < 0) { nx = -nx; ny = -ny; }
+      if (nx * (2 - ev.p1[0]) + ny * (2 - ev.p1[1]) < 0) { nx = -nx; ny = -ny; }
       var c = -(nx * ev.p1[0] + ny * ev.p1[1]);
+      var d = ev.d * t;
+      var surf = typeof st.surface === 'number' ? st.surface : surfaceMin(units);
       var next = [];
       units.forEach(function (u) {
         var foot = cleanPoly(clipHalf(u.poly, -nx, -ny, -c));
@@ -265,35 +314,65 @@ import { OrbitControls } from './vendor/OrbitControls.js';
         if (both) tag(u, '被斷層錯開');
         if (foot.length > 2) next.push(Object.assign({}, u, { poly: foot, tags: u.tags.slice() }));
         if (hang.length > 2) next.push(Object.assign({}, u, {
-          poly: hang.map(function (p) { return [p[0] + ux * ev.d, p[1] + uy * ev.d]; }),
+          poly: hang.map(function (p) { return [p[0] + ux * d, p[1] + uy * d]; }),
           tags: u.tags.slice()
         }));
       });
-      // 斷層帶：沿斷面的細長帶，只留在原本的地表以下
-      var hw = 0.03;
+      var bw = 0.03;
       var fp = [
-        [ev.p1[0] + nx * hw, ev.p1[1] + ny * hw], [ev.p2[0] + nx * hw, ev.p2[1] + ny * hw],
-        [ev.p2[0] - nx * hw, ev.p2[1] - ny * hw], [ev.p1[0] - nx * hw, ev.p1[1] - ny * hw]
+        [ev.p1[0] + nx * bw, ev.p1[1] + ny * bw], [ev.p2[0] + nx * bw, ev.p2[1] + ny * bw],
+        [ev.p2[0] - nx * bw, ev.p2[1] - ny * bw], [ev.p1[0] - nx * bw, ev.p1[1] - ny * bw]
       ];
       // 斷層帶只留到下陷那一側的地表高度，斷崖面露出的是上升側的岩層
-      if (typeof st.surface === 'number') fp = clipHalf(fp, 0, -1, st.surface + uy * ev.d);
+      fp = clipHalf(fp, 0, -1, surf + uy * ev.d);
       next.push({ poly: fp, rock: 'fault', ev: idx, pri: 4, kind: 'fault', rot: 0, tags: [] });
       st.units = next;
       st.surface = null;
     } else if (ev.type === 'erode') {
+      var start = typeof st.surface === 'number' ? st.surface : surfaceMax(units);
+      var y = start + (ev.y - start) * t;
       st.units = units.map(function (u) {
         var maxY = Math.max.apply(null, u.poly.map(function (p) { return p[1]; }));
-        var poly = cleanPoly(clipHalf(u.poly, 0, -1, ev.y));
-        if (maxY > ev.y + 1e-3 && poly.length > 2) tag(u, '頂部被侵蝕削平');
+        var poly = cleanPoly(clipHalf(u.poly, 0, -1, y));
+        if (maxY > y + 1e-3 && poly.length > 2) tag(u, '頂部被侵蝕削平');
         u.poly = poly;
         return u;
       }).filter(function (u) { return u.poly.length > 2 && Math.abs(area(u.poly)) > 1e-4; });
-      st.units.push({ poly: band(ev.y - 0.028, ev.y + 0.028), rock: 'unconf', ev: idx, pri: 3, kind: 'unconf', rot: 0, tags: [] });
-      st.surface = ev.y;
+      if (t >= 1) st.units.push({ poly: band(ev.y - 0.028, ev.y + 0.028), rock: 'unconf', ev: idx, pri: 3, kind: 'unconf', rot: 0, tags: [] });
+      st.surface = t >= 1 ? ev.y : null;
     }
   }
 
   function tag(u, t) { if (u.tags.indexOf(t) < 0) u.tags.push(t); }
+
+  // 某一點 (x, z) 往下鑽的岩芯：由下到上的 [{y0, y1, unit}]
+  function columnAt(units, x, z, top) {
+    var segs = [];
+    units.forEach(function (u) {
+      var zr = u.z || [BOX.z0, BOX.z1];
+      if (z < zr[0] || z > zr[1]) return;
+      vIntervals(clipToBox(u.poly, top), x).forEach(function (iv) {
+        if (iv[1] - iv[0] > 1e-3) segs.push({ y0: iv[0], y1: iv[1], unit: u });
+      });
+    });
+    var ys = [];
+    segs.forEach(function (s) { ys.push(s.y0, s.y1); });
+    ys.sort(function (a, b) { return a - b; });
+    var out = [];
+    for (var i = 0; i + 1 < ys.length; i++) {
+      var a = ys[i], b = ys[i + 1];
+      if (b - a < 1e-3) continue;
+      var mid = (a + b) / 2, best = null;
+      segs.forEach(function (s) {
+        if (s.y0 <= mid && s.y1 >= mid && (!best || s.unit.pri > best.unit.pri)) best = s;
+      });
+      if (!best) continue;
+      var last = out[out.length - 1];
+      if (last && last.unit === best.unit && Math.abs(last.y1 - a) < 1e-3) last.y1 = b;
+      else out.push({ y0: a, y1: b, unit: best.unit });
+    }
+    return out;
+  }
 
   /* ===== 岩石材質（程式繪製的紋理） ===== */
   function rng(seed) {
@@ -396,6 +475,16 @@ import { OrbitControls } from './vendor/OrbitControls.js';
         }
       }
     }
+    if (type === 'gneiss') {
+      for (y = 0; y < S; y += 9 + r() * 10) {
+        g.fillStyle = r() < 0.5 ? 'rgba(235,228,215,0.55)' : 'rgba(40,36,32,0.5)';
+        g.beginPath();
+        g.moveTo(0, y);
+        for (x = 0; x <= S; x += 16) g.lineTo(x, y + Math.sin(x / 30 + y) * 4);
+        for (x = S; x >= 0; x -= 16) g.lineTo(x, y + 4 + Math.sin(x / 30 + y) * 4);
+        g.fill();
+      }
+    }
     if (type === 'halo') {
       for (i = 0; i < 260; i++) {
         x = r() * S; y = r() * S;
@@ -413,12 +502,89 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     return cv;
   }
 
+  /* ===== 造地層工坊：動作與任務 ===== */
+  var WS_BASE = { type: 'deposit', rock: 'gneiss', top: 0.4, title: '基盤：片麻岩', icon: '🪨', base: true };
+  var DIKE_POS = { L: [-1.5, -1.0], C: [-0.3, 0.2], R: [0.9, 1.3] };
+  var POS_NAME = { L: '左', C: '中', R: '右' };
+  var ROCK_ICON = { sandstone: '🟫', shale: '⬛', limestone: '🐚', mudstone: '🟤', conglomerate: '🪨', lava: '🌋', basalt: '🔥', granite: '🔥' };
+  var MAX_STEPS = 12;
+
+  var MISSIONS = [
+    {
+      id: 1, title: '岩脈切過誰？',
+      brief: '複製左上角的目標岩塊：三層沉積岩，中間有一條岩脈切過下面兩層。想一想岩脈要在什麼時候侵入？',
+      actions: [{ kind: 'deposit', rock: 'sandstone' }, { kind: 'deposit', rock: 'shale' }, { kind: 'dike', rock: 'basalt', pos: 'C' }, { kind: 'deposit', rock: 'limestone' }]
+    },
+    {
+      id: 2, title: '斜的與平的',
+      brief: '目標岩塊下面的岩層是斜的，上面卻是平的。要讓岩層變斜、再蓋上平的新岩層，中間少了哪一步？',
+      actions: [{ kind: 'deposit', rock: 'sandstone' }, { kind: 'deposit', rock: 'limestone' }, { kind: 'deposit', rock: 'shale' }, { kind: 'tilt' }, { kind: 'erode' }, { kind: 'deposit', rock: 'conglomerate' }]
+    },
+    {
+      id: 3, title: '拱起來又被削平',
+      brief: '拱形的岩層、被削平的頂部，還有一條直達地表的花崗岩岩脈。照順序把它做出來！',
+      actions: [{ kind: 'deposit', rock: 'shale' }, { kind: 'deposit', rock: 'sandstone' }, { kind: 'deposit', rock: 'limestone' }, { kind: 'fold' }, { kind: 'erode' }, { kind: 'deposit', rock: 'mudstone' }, { kind: 'dike', rock: 'granite', pos: 'R' }]
+    },
+    {
+      id: 4, title: '斷層的祕密',
+      brief: '岩脈被斷層切斷了，可是最上面的礫岩沒有被錯開。斷層、侵蝕、岩脈的先後，要想清楚！',
+      actions: [{ kind: 'deposit', rock: 'limestone' }, { kind: 'deposit', rock: 'shale' }, { kind: 'dike', rock: 'basalt', pos: 'C' }, { kind: 'deposit', rock: 'sandstone' }, { kind: 'fault' }, { kind: 'erode' }, { kind: 'deposit', rock: 'conglomerate' }]
+    }
+  ];
+
+  function actionKey(a) { return [a.kind, a.rock || '', a.pos || ''].join(':'); }
+
+  // 依照目前的岩塊狀態，把「動作」變成實際的地質事件
+  function buildAction(a, st) {
+    if (a.kind === 'deposit') {
+      if (typeof st.surface !== 'number') {
+        return { error: '地表現在不平（被傾斜、褶皺或斷層過），要先「侵蝕」削平，才能沉積新的岩層。' };
+      }
+      var thick = a.rock === 'lava' ? 0.4 : 0.6;
+      var top = st.surface + thick;
+      if (top > 3.41) return { error: '岩塊已經太高了，先「侵蝕」削掉一些吧！' };
+      return { ev: {
+        type: 'deposit', rock: a.rock, top: top, icon: ROCK_ICON[a.rock],
+        title: a.rock === 'lava' ? '火山熔岩流覆蓋' : '沉積：' + ROCKS[a.rock].name
+      } };
+    }
+    if (a.kind === 'dike') {
+      var dt = typeof st.surface === 'number' ? st.surface : surfaceMin(st.units) - 0.05;
+      return { ev: {
+        type: 'intrude', rock: a.rock, x0: DIKE_POS[a.pos][0], x1: DIKE_POS[a.pos][1], top: dt, w: 0.26, halo: 0.6,
+        icon: '🔥', title: ROCKS[a.rock].name + '岩脈侵入（' + POS_NAME[a.pos] + '）'
+      } };
+    }
+    if (a.kind === 'tilt') {
+      return { ev: { type: 'tilt', deg: 15, cx: 0, cy: typeof st.surface === 'number' ? Math.max(0.6, st.surface / 2) : 1.2, icon: '↗️', title: '地殼變動，岩層傾斜' } };
+    }
+    if (a.kind === 'fold') return { ev: { type: 'fold', amp: 0.4, wl: 4.4, icon: '〰️', title: '板塊擠壓，岩層褶皺' } };
+    if (a.kind === 'fault') return { ev: { type: 'fault', p1: [-0.6, 4.0], p2: [0.8, -1.0], d: 0.5, icon: '⚡', title: '正斷層錯動（地震）' } };
+    if (a.kind === 'erode') {
+      var y = typeof st.surface === 'number' ? st.surface - 0.3 : surfaceMin(st.units) - 0.05;
+      if (y < 0.5) return { error: '已經削到太低了，再削下去基盤都不見了！' };
+      return { ev: { type: 'erode', y: Math.round(y * 1000) / 1000, icon: '🌬️', title: '抬升後被侵蝕削平' } };
+    }
+    return { error: '不認得這個動作' };
+  }
+
+  function buildMission(m) {
+    var events = [WS_BASE];
+    var st = simulate(events);
+    m.actions.forEach(function (a) {
+      var r = buildAction(a, st);
+      events.push(r.ev);
+      applyEvent(st, r.ev, events.length - 1, 1);
+    });
+    return { events: events, units: st.units, keys: m.actions.map(actionKey) };
+  }
+
   /* ===== Three.js 場景 ===== */
   var stage = root.querySelector('.strata-stage');
   var canvasWrap = root.querySelector('.strata-canvas');
   var renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: false });
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   } catch (e) {
     renderer = null;
   }
@@ -428,9 +594,28 @@ import { OrbitControls } from './vendor/OrbitControls.js';
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.localClippingEnabled = true;
   canvasWrap.appendChild(renderer.domElement);
   renderer.domElement.setAttribute('aria-label', '可以旋轉的 3D 地層岩塊');
   renderer.domElement.setAttribute('role', 'img');
+
+  function addLights(sc) {
+    sc.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.35));
+    var sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    sun.position.set(4, 8, 6);
+    sc.add(sun);
+    var fill = new THREE.DirectionalLight(0xdfe8ff, 0.6);
+    fill.position.set(-6, 3, -5);
+    sc.add(fill);
+  }
+  function addPlinth(sc) {
+    var plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(4.7, 0.14, 2.7),
+      new THREE.MeshStandardMaterial({ color: 0x4a4f57, roughness: 0.8 })
+    );
+    plinth.position.y = -0.075;
+    sc.add(plinth);
+  }
 
   var scene = new THREE.Scene();
   var camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
@@ -447,21 +632,17 @@ import { OrbitControls } from './vendor/OrbitControls.js';
   controls.maxDistance = 19;
   controls.update();
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.35));
-  var sun = new THREE.DirectionalLight(0xffffff, 1.6);
-  sun.position.set(4, 8, 6);
-  scene.add(sun);
-  var fill = new THREE.DirectionalLight(0xdfe8ff, 0.6);
-  fill.position.set(-6, 3, -5);
-  scene.add(fill);
+  addLights(scene);
+  addPlinth(scene);
 
-  // 底座與方向標示
-  var plinth = new THREE.Mesh(
-    new THREE.BoxGeometry(4.7, 0.14, 2.7),
-    new THREE.MeshStandardMaterial({ color: 0x4a4f57, roughness: 0.8 })
-  );
-  plinth.position.y = -0.075;
-  scene.add(plinth);
+  // 目標岩塊（工坊的子母畫面）
+  var targetScene = new THREE.Scene();
+  addLights(targetScene);
+  addPlinth(targetScene);
+  var targetGroup = new THREE.Group();
+  targetScene.add(targetGroup);
+  var showTarget = false;
+  var pipFrame = root.querySelector('.pip-frame');
 
   function textSprite(text, color) {
     var cv = document.createElement('canvas');
@@ -491,6 +672,10 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 
   var blockGroup = new THREE.Group();
   scene.add(blockGroup);
+  var fxGroup = new THREE.Group();
+  scene.add(fxGroup);
+  var coreGroup = new THREE.Group();
+  scene.add(coreGroup);
   var pickables = [];
 
   var texObjs = {};
@@ -507,60 +692,82 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     return t;
   }
 
-  function clearBlock() {
-    while (blockGroup.children.length) {
-      var o = blockGroup.children.pop();
+  /* ===== 切片刀：剪裁平面（保留 z ≤ 切片位置） ===== */
+  var slicePlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1.01);
+  var sliceOn = false;
+  var sliceZ = 1.01;
+
+  function disposeGroup(group) {
+    while (group.children.length) {
+      var o = group.children.pop();
       o.traverse(function (c) {
         if (c.geometry) c.geometry.dispose();
         if (c.material) c.material.dispose();
       });
     }
-    pickables = [];
   }
 
-  function buildBlock(units, topClip, fadeEv) {
-    clearBlock();
+  function rockMaterial(u, clip) {
+    return new THREE.MeshStandardMaterial({
+      map: texFor(u.rock, u.rot || 0),
+      roughness: u.rock === 'halo' ? 0.55 : 0.88,
+      metalness: 0,
+      polygonOffset: u.pri > 0,
+      polygonOffsetFactor: -1.2 * u.pri,
+      polygonOffsetUnits: -4 * u.pri,
+      clippingPlanes: clip ? [slicePlane] : null
+    });
+  }
+
+  // 把模擬結果做成 3D 網格。opts: top, edges, pick, clip, glowEv, glow
+  function buildInto(group, units, opts) {
+    disposeGroup(group);
+    if (opts.pick) pickables = [];
     var made = [];
-    units.forEach(function (u, ui) {
-      var poly = u.poly;
-      poly = clipHalf(poly, 1, 0, -BOX.x0);
-      poly = clipHalf(poly, -1, 0, BOX.x1);
-      poly = clipHalf(poly, 0, 1, 0);
-      poly = clipHalf(poly, 0, -1, topClip);
-      poly = cleanPoly(poly);
+    units.forEach(function (u) {
+      var poly = clipToBox(u.poly, opts.top);
       if (poly.length < 3 || Math.abs(area(poly)) < 2e-4) return;
       if (area(poly) < 0) poly = poly.slice().reverse();
       var shape = new THREE.Shape(poly.map(function (p) { return new THREE.Vector2(p[0], p[1]); }));
       var z = u.z || [BOX.z0, BOX.z1];
       var geo = new THREE.ExtrudeGeometry(shape, { depth: z[1] - z[0], bevelEnabled: false, curveSegments: 1 });
       geo.translate(0, 0, z[0]);
-      var mat = new THREE.MeshStandardMaterial({
-        map: texFor(u.rock, u.rot || 0),
-        roughness: u.rock === 'halo' ? 0.55 : 0.88,
-        metalness: 0,
-        polygonOffset: u.pri > 0,
-        polygonOffsetFactor: -1.2 * u.pri,
-        polygonOffsetUnits: -4 * u.pri
-      });
+      var mat = rockMaterial(u, opts.clip);
+      if (opts.glowEv === u.ev && opts.glow > 0) {
+        if (u.kind === 'dike' || u.kind === 'layer') mat.emissive.setRGB(1.0 * opts.glow, 0.32 * opts.glow, 0.04 * opts.glow);
+        if (u.kind === 'fault') mat.emissive.setRGB(0.9 * opts.glow, 0.1 * opts.glow, 0);
+      }
       var mesh = new THREE.Mesh(geo, mat);
       mesh.userData.unit = u;
-      mesh.userData.index = ui;
       mesh.renderOrder = u.pri;
-      var edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(geo, 28),
-        new THREE.LineBasicMaterial({ color: 0x1b1410, transparent: true, opacity: u.pri ? 0.45 : 0.32 })
-      );
-      mesh.add(edges);
-      blockGroup.add(mesh);
-      pickables.push(mesh);
-      if (fadeEv != null && u.ev === fadeEv) made.push(mesh);
+      if (opts.edges) {
+        mesh.add(new THREE.LineSegments(
+          new THREE.EdgesGeometry(geo, 28),
+          new THREE.LineBasicMaterial({ color: 0x1b1410, transparent: true, opacity: u.pri ? 0.45 : 0.32, clippingPlanes: opts.clip ? [slicePlane] : null })
+        ));
+      }
+      group.add(mesh);
+      made.push(mesh);
+      if (opts.pick) pickables.push(mesh);
+      // 切片時的剖面：同一個多邊形放在切片位置
+      if (opts.pick && sliceOn) {
+        var cap = new THREE.Mesh(new THREE.ShapeGeometry(shape), rockMaterial(u, false));
+        cap.position.z = sliceZ;
+        cap.visible = sliceZ >= z[0] && sliceZ <= z[1];
+        cap.renderOrder = u.pri;
+        cap.userData = { unit: u, cap: true, zr: z };
+        group.add(cap);
+        pickables.push(cap);
+      }
     });
+    dirty = true;
     return made;
   }
 
   /* ===== 繪製迴圈（只在需要時重畫） ===== */
   var dirty = true;
   var tweens = [];
+  var shake = 0;
   controls.addEventListener('change', function () { dirty = true; });
 
   function resize() {
@@ -575,27 +782,67 @@ import { OrbitControls } from './vendor/OrbitControls.js';
   window.addEventListener('resize', resize);
   resize();
 
+  var lastNow = 0;
   renderer.setAnimationLoop(function (now) {
+    var dt = Math.min(0.05, (now - (lastNow || now)) / 1000);
+    lastNow = now;
     if (tweens.length) {
-      tweens = tweens.filter(function (t) {
+      var list = tweens.slice();
+      tweens = tweens.filter(function (t) { return !t.done; });
+      list.forEach(function (t) {
+        if (t.done) return;
         var k = Math.min(1, (now - t.start) / t.dur);
-        t.step(k < 0 ? 0 : k);
-        return k < 1;
+        if (k < 0) k = 0;
+        if (k >= 1) t.done = true;
+        t.step(k, dt);
       });
+      tweens = tweens.filter(function (t) { return !t.done; });
       dirty = true;
     }
     controls.update();
-    if (dirty) {
+    if (dirty || shake > 0) {
+      var off = null;
+      if (shake > 0) {
+        off = new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+        camera.position.add(off);
+      }
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, canvasWrap.clientWidth, canvasWrap.clientHeight);
       renderer.render(scene, camera);
+      if (showTarget) renderTarget();
+      if (off) camera.position.sub(off);
       dirty = false;
     }
   });
 
+  function renderTarget() {
+    var w = canvasWrap.clientWidth, h = canvasWrap.clientHeight;
+    var size = Math.round(Math.min(w * 0.36, h * 0.42, 220));
+    var x = 10, y = h - 10 - size;
+    pipFrame.style.width = size + 'px';
+    pipFrame.style.height = size + 'px';
+    renderer.setScissorTest(true);
+    renderer.setScissor(x, y, size, size);
+    renderer.setViewport(x, y, size, size);
+    var keep = camera.aspect;
+    camera.aspect = 1;
+    camera.updateProjectionMatrix();
+    renderer.setClearColor(0xfdf8ef, 0.9);
+    renderer.clear();
+    renderer.render(targetScene, camera);
+    renderer.setClearColor(0x000000, 0);
+    camera.aspect = keep;
+    camera.updateProjectionMatrix();
+    renderer.setScissorTest(false);
+  }
+
   function ease(k) { return k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; }
 
   function tween(dur, step) {
-    tweens.push({ start: performance.now(), dur: dur, step: step });
+    var t = { start: performance.now(), dur: dur, step: step, done: false };
+    tweens.push(t);
     dirty = true;
+    return t;
   }
 
   var VIEWS = {
@@ -610,8 +857,7 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     var to = VIEWS[name].clone();
     if (name !== 'top') {
       // 直式手機畫面比較窄，拉遠一點才放得下整塊岩塊
-      var aspect = camera.aspect || 1;
-      var fit = Math.max(1, Math.min(1.9, 1.32 / aspect));
+      var fit = Math.max(1, Math.min(1.9, 1.32 / (camera.aspect || 1)));
       to.sub(TARGET).multiplyScalar(fit).add(TARGET);
     }
     var from = camera.position.clone();
@@ -621,17 +867,246 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     });
   }
 
-  /* ===== 遊戲狀態 ===== */
+  /* ===== 音效（WebAudio 即時合成） ===== */
   var STORE_KEY = 'strata-3d-v1';
   var saved = { stars: {} };
   try { saved = JSON.parse(localStorage.getItem(STORE_KEY)) || saved; } catch (e) { /* 無法讀取就從頭開始 */ }
   if (!saved.stars) saved.stars = {};
+  if (!saved.ws) saved.ws = {};
   function save() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(saved)); } catch (e) { /* 忽略 */ }
   }
 
+  var audio = null, noiseBuf = null;
+  var muted = !!saved.muted;
+  function ac() {
+    if (muted) return null;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume();
+      return audio;
+    } catch (e) { return null; }
+  }
+  function beep(freqs, dur, type) {
+    var a = ac();
+    if (!a) return;
+    var t = a.currentTime;
+    freqs.forEach(function (f, i) {
+      var o = a.createOscillator(), gn = a.createGain();
+      o.type = type || 'sine';
+      o.frequency.value = f;
+      gn.gain.setValueAtTime(0.0001, t + i * dur);
+      gn.gain.exponentialRampToValueAtTime(0.18, t + i * dur + 0.02);
+      gn.gain.exponentialRampToValueAtTime(0.0001, t + (i + 1) * dur);
+      o.connect(gn); gn.connect(a.destination);
+      o.start(t + i * dur); o.stop(t + (i + 1) * dur + 0.02);
+    });
+  }
+  function noise(dur, ftype, freq, gain, attack) {
+    var a = ac();
+    if (!a) return;
+    if (!noiseBuf) {
+      noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
+      var d = noiseBuf.getChannelData(0);
+      for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    var src = a.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    var f = a.createBiquadFilter();
+    f.type = ftype;
+    f.frequency.value = freq;
+    var g = a.createGain();
+    var t = a.currentTime;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + (attack || 0.15));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(a.destination);
+    src.start(t); src.stop(t + dur + 0.05);
+  }
+  function tone(f0, f1, dur, type, gain) {
+    var a = ac();
+    if (!a) return;
+    var o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(a.destination);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  function eventSound(ev, dur) {
+    var s = dur / 1000;
+    if (ev.type === 'deposit' && ev.rock === 'lava') { noise(s, 'lowpass', 320, 0.2); tone(90, 50, s, 'sawtooth', 0.05); }
+    else if (ev.type === 'deposit') noise(s, 'bandpass', 1100, 0.09, 0.3);
+    else if (ev.type === 'intrude') { tone(50, 120, s, 'sawtooth', 0.06); noise(s, 'lowpass', 220, 0.16); }
+    else if (ev.type === 'tilt') noise(s, 'lowpass', 160, 0.22, 0.3);
+    else if (ev.type === 'fold') { tone(48, 32, s, 'triangle', 0.2); noise(s, 'lowpass', 260, 0.12, 0.4); }
+    else if (ev.type === 'fault') {
+      noise(0.18, 'highpass', 1800, 0.35, 0.005);
+      noise(1.5, 'lowpass', 110, 0.55, 0.02);
+      tone(60, 30, 1.2, 'sine', 0.25);
+      if (navigator.vibrate && !muted) navigator.vibrate([90, 40, 160]);
+    } else if (ev.type === 'erode') { noise(s, 'bandpass', 3800, 0.07, 0.3); noise(s, 'lowpass', 500, 0.05, 0.3); }
+  }
+
+  /* ===== 地質事件動畫：沉積落下、岩漿發光上升、斷層震動、雨水侵蝕 ===== */
+  var DUR = { deposit: 1500, intrude: 1500, tilt: 1500, fold: 1800, fault: 1000, erode: 1800 };
+  var busy = false;
+
+  function particles(count, color, size) {
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    var pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: color, size: size, transparent: true, opacity: 0.9, depthWrite: false }));
+    fxGroup.add(pts);
+    return pts;
+  }
+
+  function rainLines(count) {
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 6), 3));
+    var lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x5a8fd6, transparent: true, opacity: 0.75 }));
+    fxGroup.add(lines);
+    return lines;
+  }
+
+  function arrow(from, dir, color) {
+    var a = new THREE.ArrowHelper(dir.clone().normalize(), from, 0.9, color, 0.35, 0.25);
+    fxGroup.add(a);
+    return a;
+  }
+
+  // 為某個事件做特效，回傳 update(t)
+  function makeEffect(ev, st0) {
+    if (ev.type === 'deposit') {
+      var bottom = typeof st0.surface === 'number' ? st0.surface : 0;
+      var lava = ev.rock === 'lava';
+      var n = lava ? 160 : 320;
+      var pts = particles(n, lava ? 0xff5a1f : new THREE.Color(ROCKS[ev.rock].color).offsetHSL(0, 0, -0.08), lava ? 0.11 : 0.06);
+      var pos = pts.geometry.attributes.position.array;
+      var speed = [];
+      for (var i = 0; i < n; i++) {
+        pos[i * 3] = BOX.x0 + Math.random() * 4;
+        pos[i * 3 + 1] = 3.6 + Math.random() * 3;
+        pos[i * 3 + 2] = BOX.z0 + Math.random() * 2;
+        speed.push(2.5 + Math.random() * 2.5);
+      }
+      return function (t, dt) {
+        var floor = bottom + (ev.top - bottom) * t;
+        for (var j = 0; j < n; j++) {
+          pos[j * 3 + 1] -= speed[j] * dt;
+          if (pos[j * 3 + 1] < floor) {
+            pos[j * 3 + 1] = t < 0.85 ? 3.6 + Math.random() * 1.5 : -50;
+          }
+        }
+        pts.geometry.attributes.position.needsUpdate = true;
+        pts.material.opacity = t < 0.85 ? 0.9 : (1 - t) * 6;
+      };
+    }
+    if (ev.type === 'erode') {
+      var m = 140;
+      var rain = rainLines(m);
+      var rp = rain.geometry.attributes.position.array;
+      var seed = [];
+      for (var r = 0; r < m; r++) seed.push([BOX.x0 - 0.3 + Math.random() * 4.6, Math.random() * 4, BOX.z0 - 0.3 + Math.random() * 2.6]);
+      return function (t, dt) {
+        for (var q = 0; q < m; q++) {
+          var s = seed[q];
+          s[1] -= 7 * dt;
+          if (s[1] < -0.2) s[1] = 4 + Math.random();
+          rp[q * 6] = s[0]; rp[q * 6 + 1] = s[1] + 0.6; rp[q * 6 + 2] = s[2];
+          rp[q * 6 + 3] = s[0] - 0.05; rp[q * 6 + 4] = s[1] + 0.25; rp[q * 6 + 5] = s[2];
+        }
+        rain.geometry.attributes.position.needsUpdate = true;
+        rain.material.opacity = t < 0.85 ? 0.75 : (1 - t) * 5;
+      };
+    }
+    if (ev.type === 'fold') {
+      var l = arrow(new THREE.Vector3(-3.6, 1.1, 0), new THREE.Vector3(1, 0, 0), 0xe67e22);
+      var rr = arrow(new THREE.Vector3(3.6, 1.1, 0), new THREE.Vector3(-1, 0, 0), 0xe67e22);
+      return function (t) {
+        var push = Math.sin(t * Math.PI * 3) * 0.15 + t * 0.5;
+        l.position.x = -3.6 + push;
+        rr.position.x = 3.6 - push;
+      };
+    }
+    if (ev.type === 'tilt') {
+      var up = arrow(new THREE.Vector3(2.7, 0.4, 0), new THREE.Vector3(0, 1, 0), 0xe67e22);
+      var dn = arrow(new THREE.Vector3(-2.7, 2.4, 0), new THREE.Vector3(0, -1, 0), 0xe67e22);
+      return function (t) {
+        up.position.y = 0.4 + t * 0.5;
+        dn.position.y = 2.4 - t * 0.5;
+      };
+    }
+    if (ev.type === 'fault') {
+      return function (t) { shake = t < 1 ? 0.16 * (1 - t) : 0; };
+    }
+    return function () {};
+  }
+
+  // 播放 events[k] 的動畫：每一格都重新模擬「進行到 t 的地質歷史」
+  function playEvent(events, k, top, done) {
+    var ev = events[k];
+    var dur = DUR[ev.type] || 1200;
+    var st0 = simulate(events, k);
+    var fx = makeEffect(ev, st0);
+    eventSound(ev, dur);
+    clearCores();
+    tween(dur, function (t, dt) {
+      var st = simulate(events, k);
+      applyEvent(st, ev, k, ease(t));
+      var glow = ev.type === 'intrude' || (ev.type === 'deposit' && ev.rock === 'lava') ? 1 : ev.type === 'fault' ? 1 - t * 0.5 : 0;
+      buildInto(blockGroup, st.units, { top: top, edges: t >= 1, pick: true, clip: true, glowEv: k, glow: glow });
+      fx(t, dt || 0.016);
+      if (t >= 1) {
+        shake = 0;
+        disposeGroup(fxGroup);
+        if (glow > 0) {
+          // 岩漿慢慢冷卻：發光漸漸消失
+          var meshes = pickables.filter(function (m) { return m.userData.unit.ev === k; });
+          tween(900, function (c) {
+            var g = glow * (1 - c);
+            meshes.forEach(function (m) {
+              var u = m.userData.unit;
+              if (u.kind === 'fault') m.material.emissive.setRGB(0.9 * g, 0.1 * g, 0);
+              else if (u.kind === 'dike' || u.kind === 'layer') m.material.emissive.setRGB(g, 0.32 * g, 0.04 * g);
+            });
+            if (c >= 1 && done) done();
+          });
+        } else if (done) {
+          done();
+        }
+      }
+    });
+  }
+
+  /* ===== 目前顯示的岩塊（解謎關卡或工坊） ===== */
+  var model = { events: [], units: [], top: 3.05, link: function () { return ''; } };
+
+  function setModel(events, top, link) {
+    model.events = events;
+    model.top = top;
+    model.link = link;
+    model.units = simulate(events).units;
+    clearCores();
+    refreshModel();
+  }
+
+  function refreshModel() {
+    buildInto(blockGroup, model.units, { top: model.top, edges: true, pick: true, clip: true });
+    coreGroup.children.forEach(function (c) {
+      if (c.userData.hole) blockGroup.add(c.userData.hole);
+      c.children.forEach(function (s) { if (s.userData.unit) pickables.push(s); });
+    });
+    refreshSelection();
+  }
+
+  /* ===== 共用元素 ===== */
   var el = {
     levels: root.querySelector('.strata-levels'),
+    missions: root.querySelector('.ws-missions'),
     title: root.querySelector('.strata-title'),
     law: root.querySelector('.strata-law'),
     brief: root.querySelector('.strata-brief'),
@@ -641,6 +1116,7 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     infoTags: root.querySelector('.info-tags'),
     caption: root.querySelector('.strata-caption'),
     tip: root.querySelector('.strata-tip'),
+    toast: root.querySelector('.strata-toast'),
     pool: root.querySelector('.card-pool'),
     timeline: root.querySelector('.timeline'),
     check: root.querySelector('#strata-check'),
@@ -657,31 +1133,21 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     again: root.querySelector('#strata-again'),
     resultClose: root.querySelector('#strata-result-close'),
     found: root.querySelector('.strata-found'),
-    sound: root.querySelector('#strata-sound')
+    sound: root.querySelector('#strata-sound'),
+    history: root.querySelector('.ws-history'),
+    wsFeedback: root.querySelector('.ws-feedback'),
+    slice: root.querySelector('#strata-slice'),
+    sliceRow: root.querySelector('.slice-row')
   };
 
-  var cur = null; // { level, letters, order(pool), slots, attempts, hints, solved, found }
-
-  /* ===== 音效 ===== */
-  var audio = null;
-  var muted = !!saved.muted;
-  function beep(freqs, dur, type) {
-    if (muted) return;
-    try {
-      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      var t = audio.currentTime;
-      freqs.forEach(function (f, i) {
-        var o = audio.createOscillator(), gn = audio.createGain();
-        o.type = type || 'sine';
-        o.frequency.value = f;
-        gn.gain.setValueAtTime(0.0001, t + i * dur);
-        gn.gain.exponentialRampToValueAtTime(0.18, t + i * dur + 0.02);
-        gn.gain.exponentialRampToValueAtTime(0.0001, t + (i + 1) * dur);
-        o.connect(gn); gn.connect(audio.destination);
-        o.start(t + i * dur); o.stop(t + (i + 1) * dur + 0.02);
-      });
-    } catch (e) { /* 沒有音效也沒關係 */ }
+  var toastTimer = null;
+  function toast(msg, ms) {
+    el.toast.textContent = msg;
+    el.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.toast.hidden = true; }, ms || 3200);
   }
+
   function renderSound() {
     el.sound.textContent = muted ? '🔇' : '🔊';
     el.sound.setAttribute('aria-label', muted ? '開啟聲音' : '關閉聲音');
@@ -691,7 +1157,33 @@ import { OrbitControls } from './vendor/OrbitControls.js';
   });
   renderSound();
 
-  /* ===== 關卡選單 ===== */
+  /* ===== 模式切換 ===== */
+  var mode = 'puzzle';
+  root.querySelectorAll('[data-mode]').forEach(function (b) {
+    b.addEventListener('click', function () { setMode(b.dataset.mode); });
+  });
+
+  function setMode(m) {
+    if (busy) return;
+    stopReplay();
+    mode = m;
+    root.dataset.mode = m;
+    root.querySelectorAll('[data-mode]').forEach(function (b) {
+      b.setAttribute('aria-selected', b.dataset.mode === m ? 'true' : 'false');
+    });
+    select(null);
+    if (m === 'puzzle') {
+      showTarget = false;
+      pipFrame.hidden = true;
+      startLevel(cur ? cur.index : firstLevel());
+    } else {
+      startMission(ws ? ws.missionIndex : firstMission());
+    }
+  }
+
+  /* ===== 解謎關卡 ===== */
+  var cur = null;
+
   function unlocked(i) { return i === 0 || !!saved.stars[LEVELS[i - 1].id]; }
 
   function renderLevels() {
@@ -707,7 +1199,7 @@ import { OrbitControls } from './vendor/OrbitControls.js';
         '<span class="chip-name">' + lv.title + '</span>' +
         '<span class="chip-stars" aria-hidden="true">' + (st ? '⭐'.repeat(st) : '・・・') + '</span>';
       b.setAttribute('aria-label', '第 ' + lv.id + ' 關 ' + lv.title + (open ? '' : '（尚未解鎖）') + (st ? '，' + st + ' 顆星' : ''));
-      b.addEventListener('click', function () { startLevel(i); });
+      b.addEventListener('click', function () { if (!busy) startLevel(i); });
       el.levels.appendChild(b);
     });
   }
@@ -720,16 +1212,13 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     return a;
   }
 
-  var finalUnits = [];
-
   function startLevel(i) {
     stopReplay();
     var lv = LEVELS[i];
     var idx = lv.events.map(function (_, k) { return k; });
     // 打亂後再發字母，字母順序不會洩漏答案
     var order = shuffle(idx.slice());
-    var isSorted = order.every(function (v, k) { return v === k; });
-    if (isSorted && order.length > 1) { var t = order[0]; order[0] = order[1]; order[1] = t; }
+    if (order.every(function (v, k) { return v === k; }) && order.length > 1) { var t = order[0]; order[0] = order[1]; order[1] = t; }
     var letters = {};
     order.forEach(function (evIdx, k) { letters[evIdx] = String.fromCharCode(65 + k); });
     cur = {
@@ -743,17 +1232,17 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     el.feedback.textContent = '';
     el.feedback.className = 'strata-feedback';
     el.result.hidden = true;
-    hideInfo();
-    finalUnits = simulate(lv).units;
-    buildBlock(finalUnits, 3.05);
+    select(null);
+    setModel(lv.events, 3.05, function (u) {
+      var ev = lv.events[u.ev];
+      return u.kind === 'pebble' ? '礫岩所屬的卡片 ' + letters[u.ev] : '相關事件卡 ' + letters[u.ev] + '：' + ev.title;
+    });
     renderLevels();
     renderCards();
     renderFound();
     flyTo('home');
-    dirty = true;
   }
 
-  /* ===== 事件卡 ===== */
   function cardButton(evIdx, where, slotIndex) {
     var ev = cur.level.events[evIdx];
     var b = document.createElement('button');
@@ -826,6 +1315,9 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     root.querySelectorAll('.event-card').forEach(function (c) {
       c.classList.toggle('is-linked', set.indexOf(+c.dataset.ev) >= 0);
     });
+    root.querySelectorAll('.ws-history li').forEach(function (li) {
+      li.classList.toggle('is-linked', set.indexOf(+li.dataset.ev) >= 0);
+    });
   }
 
   el.clear.addEventListener('click', function () {
@@ -835,7 +1327,6 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     renderCards();
   });
 
-  /* ===== 檢查答案 ===== */
   el.check.addEventListener('click', function () {
     if (cur.solved) return;
     var right = 0;
@@ -859,11 +1350,10 @@ import { OrbitControls } from './vendor/OrbitControls.js';
       void el.feedback.offsetWidth;
       el.feedback.classList.add('shake');
       el.feedback.textContent = '還不對！' + n + ' 張卡片中，有 ' + right + ' 張放在正確的位置。' +
-        (cur.attempts >= 2 && cur.hints < cur.level.hints.length ? '試試看「💡 提示」？' : '再回到岩塊找找證據。');
+        (cur.attempts >= 2 && cur.hints < cur.level.hints.length ? '試試看「💡 提示」？' : '再回到岩塊找找證據，也可以用鑽井或切片刀。');
     }
   });
 
-  /* ===== 提示 ===== */
   el.hint.addEventListener('click', function () {
     if (cur.solved) return;
     var hs = cur.level.hints;
@@ -886,11 +1376,247 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     });
   }
 
-  /* ===== 點擊岩塊調查 ===== */
+  function renderFound() {
+    if (mode !== 'puzzle' || !cur) return;
+    var kinds = {};
+    model.units.forEach(function (u) { kinds[u.kind + ':' + u.ev] = true; });
+    var total = Object.keys(kinds).length;
+    var got = Object.keys(cur.found).filter(function (k) { return kinds[k]; }).length;
+    el.found.textContent = '🔍 已調查 ' + got + '/' + total;
+  }
+
+  function showResult(stars) {
+    var lv = cur.level;
+    el.resultStars.textContent = '⭐'.repeat(stars) + '☆'.repeat(3 - stars);
+    el.resultStars.setAttribute('aria-label', stars + ' 顆星');
+    el.resultTitle.textContent = '破案！第 ' + lv.id + ' 關「' + lv.title + '」';
+    el.resultExplain.textContent = lv.explain;
+    el.resultList.innerHTML = '';
+    lv.events.forEach(function (ev) {
+      var li = document.createElement('li');
+      li.innerHTML = '<strong>' + ev.icon + ' ' + ev.title + '</strong><span>' + ev.why + '</span>';
+      el.resultList.appendChild(li);
+    });
+    var last = cur.index === LEVELS.length - 1;
+    el.next.hidden = last;
+    el.result.querySelector('.result-final').hidden = !last;
+    el.result.hidden = false;
+    el.result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /* ===== 時光機重播（解謎與工坊共用） ===== */
+  var replayToken = 0;
+  function stopReplay() {
+    replayToken++;
+    controls.autoRotate = false;
+    el.caption.hidden = true;
+    stage.classList.remove('is-replaying');
+    busy = false;
+  }
+
+  function replayEvents(events, from, onEnd) {
+    stopReplay();
+    select(null);
+    var token = replayToken;
+    busy = true;
+    stage.classList.add('is-replaying');
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.9;
+    stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    flyTo('home');
+    var k = from;
+    function next() {
+      if (token !== replayToken) return;
+      if (k >= events.length) {
+        setTimeout(function () {
+          if (token !== replayToken) return;
+          stopReplay();
+          refreshModel();
+          if (onEnd) onEnd();
+        }, 1200);
+        return;
+      }
+      var ev = events[k];
+      el.caption.hidden = false;
+      el.caption.innerHTML = '<span class="cap-step">' + (k + 1) + ' / ' + events.length + '</span> ' + ev.icon + ' ' + ev.title;
+      var top = k === events.length - 1 ? model.top : 3.5;
+      playEvent(events, k, top, function () {
+        k++;
+        setTimeout(next, 450);
+      });
+    }
+    if (from > 0) buildInto(blockGroup, simulate(events, from).units, { top: 3.5, edges: true, pick: true, clip: true });
+    else buildInto(blockGroup, [], { top: 3.5, pick: true });
+    setTimeout(next, 500);
+  }
+
+  el.replay.addEventListener('click', function () { replayEvents(cur.level.events, 0); });
+  el.next.addEventListener('click', function () {
+    if (cur.index < LEVELS.length - 1) {
+      startLevel(cur.index + 1);
+      root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+  el.again.addEventListener('click', function () { startLevel(cur.index); });
+  el.resultClose.addEventListener('click', function () { el.result.hidden = true; });
+
+  /* ===== 造地層工坊 ===== */
+  var ws = null;
+  var dikePos = 'C';
+
+  function firstMission() {
+    for (var i = 0; i < MISSIONS.length; i++) if (!saved.ws[MISSIONS[i].id]) return i;
+    return MISSIONS.length; // 自由創作
+  }
+
+  function renderMissions() {
+    el.missions.innerHTML = '';
+    MISSIONS.concat([{ id: 0, title: '自由創作', free: true }]).forEach(function (m, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'level-chip' + (ws && ws.missionIndex === i ? ' is-current' : '');
+      var done = saved.ws[m.id];
+      b.innerHTML = '<span class="chip-num">' + (m.free ? '🎨' : m.id) + '</span>' +
+        '<span class="chip-name">' + m.title + '</span>' +
+        '<span class="chip-stars" aria-hidden="true">' + (m.free ? '想做什麼都可以' : done ? '✅ 完成' : '複製任務') + '</span>';
+      b.addEventListener('click', function () { if (!busy) startMission(i); });
+      el.missions.appendChild(b);
+    });
+  }
+
+  function startMission(i) {
+    stopReplay();
+    var m = MISSIONS[i];
+    ws = { missionIndex: i, actions: [], events: [WS_BASE], target: m ? buildMission(m) : null, done: false };
+    el.title.textContent = m ? '造地層工坊｜任務 ' + m.id + '：' + m.title : '造地層工坊｜自由創作';
+    el.law.textContent = m ? '複製任務' : '自由創作';
+    el.brief.textContent = m ? m.brief : '自己當大地！用下面的按鈕沉積岩層、讓岩漿侵入、擠壓、斷層、侵蝕，再按「重播我的歷史」看看你創造的地層故事。';
+    el.wsFeedback.textContent = '';
+    el.wsFeedback.className = 'ws-feedback';
+    showTarget = !!ws.target;
+    pipFrame.hidden = !showTarget;
+    if (ws.target) buildInto(targetGroup, ws.target.units, { top: 3.45, edges: true, pick: false, clip: false });
+    wsModel();
+    renderMissions();
+    renderHistory();
+    flyTo('home');
+  }
+
+  function wsModel() {
+    setModel(ws.events.slice(), 3.45, function (u) {
+      return u.ev === 0 ? '一開始就有的基盤' : '第 ' + u.ev + ' 步：' + ws.events[u.ev].title;
+    });
+  }
+
+  function renderHistory() {
+    el.history.innerHTML = '';
+    ws.events.forEach(function (ev, i) {
+      var li = document.createElement('li');
+      li.dataset.ev = i;
+      li.innerHTML = '<span class="hist-num">' + (i === 0 ? '基盤' : i) + '</span> ' + ev.icon + ' ' + ev.title;
+      el.history.appendChild(li);
+    });
+    root.querySelector('#ws-undo').disabled = ws.actions.length === 0;
+    root.querySelector('#ws-reset').disabled = ws.actions.length === 0;
+    root.querySelector('#ws-replay').disabled = ws.actions.length === 0;
+    root.querySelector('#ws-compare').hidden = !ws.target;
+    var stepsLeft = root.querySelector('.ws-steps');
+    stepsLeft.textContent = '已用 ' + ws.actions.length + ' / ' + MAX_STEPS + ' 步' + (ws.target ? '（目標共 ' + ws.target.keys.length + ' 步）' : '');
+  }
+
+  function doAction(a) {
+    if (busy) return;
+    if (ws.done) { toast('任務完成了！可以按「重播我的歷史」，或選下一個任務。'); return; }
+    if (ws.actions.length >= MAX_STEPS) { toast('最多 ' + MAX_STEPS + ' 步，先「復原」幾步吧！'); return; }
+    var st = simulate(ws.events);
+    var r = buildAction(a, st);
+    if (r.error) {
+      toast('⚠️ ' + r.error, 4200);
+      beep([260, 200], 0.12, 'square');
+      return;
+    }
+    ws.actions.push(a);
+    ws.events.push(r.ev);
+    select(null);
+    busy = true;
+    stage.classList.add('is-animating');
+    renderHistory();
+    el.caption.hidden = false;
+    el.caption.innerHTML = '<span class="cap-step">第 ' + ws.actions.length + ' 步</span> ' + r.ev.icon + ' ' + r.ev.title;
+    playEvent(ws.events, ws.events.length - 1, 3.45, function () {
+      busy = false;
+      stage.classList.remove('is-animating');
+      el.caption.hidden = true;
+      model.events = ws.events.slice();
+      model.units = simulate(ws.events).units;
+      refreshModel();
+      checkMission(false);
+    });
+  }
+
+  function checkMission(explicit) {
+    if (!ws.target) return;
+    var mine = ws.actions.map(actionKey);
+    var goal = ws.target.keys;
+    var same = 0;
+    while (same < mine.length && same < goal.length && mine[same] === goal[same]) same++;
+    if (same === goal.length && mine.length === goal.length) {
+      ws.done = true;
+      var m = MISSIONS[ws.missionIndex];
+      saved.ws[m.id] = true;
+      save();
+      beep([523, 659, 784, 1047], 0.12);
+      el.wsFeedback.className = 'ws-feedback is-done';
+      el.wsFeedback.textContent = '🎉 完全一樣！你用正確的順序重現了這段地質歷史。' + (ws.missionIndex < MISSIONS.length - 1 ? '挑戰下一個任務吧！' : '四個任務全破！試試「自由創作」。');
+      renderMissions();
+      return;
+    }
+    if (!explicit) { el.wsFeedback.textContent = ''; return; }
+    el.wsFeedback.className = 'ws-feedback is-hint';
+    if (same === mine.length) {
+      el.wsFeedback.textContent = '🔍 到目前為止都對！目標還有 ' + (goal.length - mine.length) + ' 步。';
+    } else {
+      el.wsFeedback.textContent = '🔍 你的前 ' + same + ' 步和目標一樣，第 ' + (same + 1) + ' 步開始不一樣了。轉一轉目標岩塊，比較看看！';
+    }
+  }
+
+  root.querySelectorAll('[data-act]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var kind = b.dataset.act;
+      var a = { kind: kind };
+      if (b.dataset.rock) a.rock = b.dataset.rock;
+      if (kind === 'dike') a.pos = dikePos;
+      doAction(a);
+    });
+  });
+  root.querySelectorAll('[data-pos]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      dikePos = b.dataset.pos;
+      root.querySelectorAll('[data-pos]').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    });
+  });
+  root.querySelector('#ws-undo').addEventListener('click', function () {
+    if (busy || !ws.actions.length) return;
+    ws.actions.pop();
+    ws.events.pop();
+    ws.done = false;
+    el.wsFeedback.textContent = '';
+    wsModel();
+    renderHistory();
+  });
+  root.querySelector('#ws-reset').addEventListener('click', function () { if (!busy) startMission(ws.missionIndex); });
+  root.querySelector('#ws-compare').addEventListener('click', function () { checkMission(true); });
+  root.querySelector('#ws-replay').addEventListener('click', function () {
+    if (busy) return;
+    replayEvents(ws.events.slice(), 1);
+  });
+
+  /* ===== 點擊岩塊：調查或鑽井 ===== */
   var raycaster = new THREE.Raycaster();
   var pointer = new THREE.Vector2();
   var downAt = null;
   var selected = null;
+  var tool = 'inspect';
 
   renderer.domElement.addEventListener('pointerdown', function (e) {
     downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
@@ -905,20 +1631,38 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     pick(e.clientX, e.clientY);
   });
 
-  function pick(cx, cy) {
+  function hitTest(cx, cy) {
     var rect = renderer.domElement.getBoundingClientRect();
     pointer.x = ((cx - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((cy - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
-    var hits = raycaster.intersectObjects(pickables, false);
-    if (!hits.length) { select(null); return; }
+    var hits = raycaster.intersectObjects(pickables, false).filter(function (h) {
+      if (!h.object.visible) return false;
+      // 切片後，被切掉的那一半看不見，也不能點
+      if (sliceOn && !h.object.userData.cap && !h.object.userData.core && h.point.z > sliceZ + 1e-3) return false;
+      return true;
+    });
+    if (!hits.length) return null;
     // 同一位置重疊時（岩脈貼在岩層上），優先選「疊在上面」的構造
-    var d0 = hits[0].distance;
-    var best = hits[0];
+    var d0 = hits[0].distance, best = hits[0];
     hits.forEach(function (h) {
       if (h.distance - d0 < 0.02 && h.object.userData.unit.pri > best.object.userData.unit.pri) best = h;
     });
-    select(best.object);
+    return best;
+  }
+
+  function pick(cx, cy) {
+    if (busy) return;
+    var hit = hitTest(cx, cy);
+    if (tool === 'drill') {
+      if (!hit || hit.object.userData.cap || hit.object.userData.core || !hit.face || hit.face.normal.y < 0.5) {
+        toast('🔩 鑽井要從岩塊的「頂面」往下鑽，點岩塊最上面的那一面。');
+        return;
+      }
+      drillAt(hit.point.x, hit.point.z);
+      return;
+    }
+    select(hit ? hit.object : null);
   }
 
   function refreshSelection() {
@@ -933,11 +1677,9 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     selected = mesh;
     refreshSelection();
     highlightCards();
-    if (!mesh) { hideInfo(); return; }
+    if (!mesh) { el.info.hidden = true; return; }
     var u = mesh.userData.unit;
     var info = ROCKS[u.rock];
-    var ev = cur.level.events[u.ev];
-    var letter = cur.letters[u.ev];
     var name, text;
     if (u.kind === 'pebble') {
       name = '礫岩裡的黑色礫石';
@@ -955,148 +1697,279 @@ import { OrbitControls } from './vendor/OrbitControls.js';
       name = info.name + '（' + info.kind + '）';
       text = info.desc;
     }
-    var key = u.kind + ':' + u.ev;
-    if (!cur.found[key]) { cur.found[key] = true; renderFound(); beep([880], 0.05); }
+    if (mesh.userData.core) name = '岩芯：' + name;
+    if (mode === 'puzzle' && cur) {
+      var key = u.kind + ':' + u.ev;
+      if (!cur.found[key]) { cur.found[key] = true; renderFound(); beep([880], 0.05); }
+    }
+    showInfo(name, text, [model.link(u)].concat(u.tags || []));
+  }
+
+  function showInfo(name, text, tags) {
     el.infoName.textContent = name;
     el.infoText.textContent = text;
-    var tags = (u.tags || []).slice();
-    var linkText = u.kind === 'pebble' ? '礫岩所屬的卡片 ' + letter : '相關事件卡 ' + letter + '：' + ev.title;
     el.infoTags.innerHTML = '';
-    var link = document.createElement('span');
-    link.className = 'info-tag info-link';
-    link.textContent = '🃏 ' + linkText;
-    el.infoTags.appendChild(link);
-    tags.forEach(function (t) {
+    tags.forEach(function (t, i) {
+      if (!t) return;
       var s = document.createElement('span');
-      s.className = 'info-tag';
-      s.textContent = t;
+      s.className = 'info-tag' + (i === 0 ? ' info-link' : '');
+      s.textContent = i === 0 ? '🃏 ' + t : t;
       el.infoTags.appendChild(s);
     });
     el.info.hidden = false;
   }
-
-  function hideInfo() {
-    el.info.hidden = true;
-  }
   root.querySelector('.info-close').addEventListener('click', function () { select(null); });
 
-  function renderFound() {
-    var kinds = {};
-    finalUnits.forEach(function (u) {
-      var key = u.kind + ':' + u.ev;
-      kinds[key] = true;
-    });
-    var total = Object.keys(kinds).length;
-    var got = Object.keys(cur.found).filter(function (k) { return kinds[k]; }).length;
-    el.found.textContent = '🔍 已調查 ' + got + '/' + total;
+  /* ===== 鑽井：鑽頭往下鑽、拉出 3D 岩芯 ===== */
+  var coreCount = 0;
+  function clearCores() {
+    disposeGroup(coreGroup);
+    coreCount = 0;
   }
+
+  function drillAt(x, z) {
+    var segs = columnAt(model.units, x, z, model.top);
+    if (!segs.length) return;
+    busy = true;
+    var topY = segs[segs.length - 1].y1;
+    var bit = new THREE.Group();
+    var shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.4, 12), new THREE.MeshStandardMaterial({ color: 0x9aa3ad, metalness: 0.7, roughness: 0.3 }));
+    shaft.position.y = 0.9;
+    var tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.25, 12), new THREE.MeshStandardMaterial({ color: 0xe0a526, metalness: 0.6, roughness: 0.35 }));
+    tip.rotation.x = Math.PI;
+    tip.position.y = 0.06;
+    bit.add(shaft, tip);
+    bit.position.set(x, topY + 1.6, z);
+    fxGroup.add(bit);
+    noise(1.3, 'bandpass', 700, 0.12, 0.05);
+    tone(180, 140, 1.3, 'square', 0.025);
+    tween(1100, function (t) {
+      bit.position.y = topY + 1.6 - (1.6 + 0.12) * ease(Math.min(1, t * 1.3));
+      bit.rotation.y += 0.5;
+      shake = t > 0.6 && t < 1 ? 0.02 : 0;
+      if (t >= 1) {
+        shake = 0;
+        fxGroup.remove(bit);
+        bit.traverse(function (c) { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); });
+        extractCore(x, z, segs, topY);
+      }
+    });
+  }
+
+  function extractCore(x, z, segs, topY) {
+    if (coreCount >= 3) {
+      var old = coreGroup.children[0];
+      coreGroup.remove(old);
+      old.traverse(function (c) { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); });
+      coreGroup.children.forEach(function (c, i) { c.position.x = 2.75 + i * 0.32; });
+      coreCount--;
+    }
+    var core = new THREE.Group();
+    segs.forEach(function (s) {
+      var h = s.y1 - s.y0;
+      var m = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, h, 20), rockMaterial({ rock: s.unit.rock, rot: 0, pri: 0 }, false));
+      m.position.y = (s.y0 + s.y1) / 2;
+      m.userData = { unit: s.unit, core: true };
+      core.add(m);
+    });
+    // 鑽孔
+    var hole = new THREE.Mesh(new THREE.CircleGeometry(0.1, 20), new THREE.MeshBasicMaterial({ color: 0x111111, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -20 }));
+    hole.rotation.x = -Math.PI / 2;
+    hole.position.set(x, topY + 0.002, z);
+    core.userData.hole = hole;
+    blockGroup.add(hole);
+    core.position.set(x, 0, z);
+    coreGroup.add(core);
+    coreCount++;
+    var slot = new THREE.Vector3(2.75 + (coreCount - 1) * 0.32, 0, 0.9);
+    beep([300, 450, 600], 0.08, 'triangle');
+    tween(1700, function (t) {
+      if (t < 0.5) {
+        core.position.y = (topY + 0.15) * ease(t * 2);
+      } else {
+        var k = ease((t - 0.5) * 2);
+        core.position.x = x + (slot.x - x) * k;
+        core.position.z = z + (slot.z - z) * k;
+        core.position.y = (topY + 0.15) * (1 - k);
+        core.scale.setScalar(1 - 0.35 * k);
+      }
+      if (t >= 1) {
+        busy = false;
+        core.children.forEach(function (m) { pickables.push(m); });
+        var list = segs.slice().reverse().map(function (s) {
+          var u = s.unit;
+          if (u.kind === 'unconf') return '〰 侵蝕面';
+          var nm = u.kind === 'dike' ? ROCKS[u.rock].name + '岩脈' : u.kind === 'pebble' ? '玄武岩礫石' : ROCKS[u.rock].name;
+          return nm + ' ' + Math.max(1, Math.round((s.y1 - s.y0) * 10)) + ' m';
+        });
+        showInfo('🔩 岩芯取出來了！（由上到下）', list.join(' → '), ['點旁邊的岩芯可以調查每一段']);
+      }
+    });
+  }
+
+  /* ===== 工具列：調查、鑽井、切片、體感、全螢幕 ===== */
+  var toolBtns = root.querySelectorAll('[data-tool]');
+  function setTool(t) {
+    tool = t;
+    toolBtns.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.tool === t ? 'true' : 'false'); });
+    stage.classList.toggle('is-drill', t === 'drill');
+    if (t === 'drill') toast('🔩 點岩塊的頂面，往下鑽一根岩芯（最多同時 3 根）');
+  }
+  toolBtns.forEach(function (b) { b.addEventListener('click', function () { setTool(b.dataset.tool); }); });
+
+  var sliceBtn = root.querySelector('#tool-slice');
+  sliceBtn.addEventListener('click', function () {
+    sliceOn = !sliceOn;
+    sliceBtn.setAttribute('aria-pressed', sliceOn ? 'true' : 'false');
+    el.sliceRow.hidden = !sliceOn;
+    if (sliceOn) {
+      el.slice.value = 35;
+      updateSlice();
+      flyTo('home');
+      toast('🔪 拖動拉桿，把岩塊從正面往背面切開，看看裡面藏了什麼');
+    } else {
+      sliceZ = 1.01;
+      slicePlane.constant = sliceZ;
+    }
+    refreshModel();
+  });
+  function updateSlice() {
+    sliceZ = 1 - (2 * el.slice.value) / 100;
+    if (sliceZ > 0.999) sliceZ = 1.01;
+    slicePlane.constant = sliceZ;
+    blockGroup.children.forEach(function (c) {
+      if (c.userData.cap) {
+        c.position.z = sliceZ;
+        c.visible = sliceZ >= c.userData.zr[0] && sliceZ <= c.userData.zr[1];
+      }
+    });
+    dirty = true;
+  }
+  el.slice.addEventListener('input', updateSlice);
+
+  // 體感：傾斜手機，岩塊跟著轉
+  var tiltBtn = root.querySelector('#tool-tilt');
+  var tiltOn = false, tiltBase = null, gotOrientation = false;
+  var sph = new THREE.Spherical();
+  function onOrient(e) {
+    if (e.beta == null || e.gamma == null) return;
+    gotOrientation = true;
+    if (!tiltBase) {
+      sph.setFromVector3(camera.position.clone().sub(TARGET));
+      tiltBase = { beta: e.beta, gamma: e.gamma, theta: sph.theta, phi: sph.phi, r: sph.radius };
+      return;
+    }
+    var th = tiltBase.theta - ((e.gamma - tiltBase.gamma) * Math.PI / 180) * 1.8;
+    var ph = tiltBase.phi - ((e.beta - tiltBase.beta) * Math.PI / 180) * 1.3;
+    ph = Math.max(0.12, Math.min(1.55, ph));
+    sph.set(tiltBase.r, ph, th);
+    camera.position.setFromSpherical(sph).add(TARGET);
+    camera.lookAt(TARGET);
+    dirty = true;
+  }
+  function setTilt(on) {
+    tiltOn = on;
+    tiltBase = null;
+    tiltBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    controls.enableRotate = !on;
+    if (on) {
+      gotOrientation = false;
+      window.addEventListener('deviceorientation', onOrient);
+      toast('📱 拿著手機慢慢左右、前後傾斜，岩塊會跟著轉！再按一次關閉');
+      setTimeout(function () {
+        if (tiltOn && !gotOrientation) {
+          setTilt(false);
+          toast('這台裝置沒有偵測到陀螺儀，請用手指拖曳旋轉。');
+        }
+      }, 2000);
+    } else {
+      window.removeEventListener('deviceorientation', onOrient);
+    }
+  }
+  tiltBtn.addEventListener('click', function () {
+    if (tiltOn) { setTilt(false); return; }
+    var DOE = window.DeviceOrientationEvent;
+    if (DOE && typeof DOE.requestPermission === 'function') {
+      DOE.requestPermission().then(function (state) {
+        if (state === 'granted') setTilt(true);
+        else toast('沒有取得動作感測權限，請用手指拖曳旋轉。');
+      }).catch(function () { toast('沒有取得動作感測權限，請用手指拖曳旋轉。'); });
+    } else if (DOE) {
+      setTilt(true);
+    } else {
+      toast('這台裝置不支援體感，請用手指拖曳旋轉。');
+    }
+  });
+  if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) tiltBtn.hidden = true;
+
+  // 全螢幕：支援的瀏覽器用真正的全螢幕，iPhone 用鋪滿畫面的方式
+  var fullBtn = root.querySelector('#tool-full');
+  function setFull(on) {
+    stage.classList.toggle('is-full', on);
+    document.documentElement.classList.toggle('strata-noscroll', on);
+    fullBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    fullBtn.setAttribute('aria-label', on ? '離開全螢幕' : '全螢幕');
+    fullBtn.textContent = on ? '✕' : '⛶';
+    setTimeout(resize, 60);
+  }
+  fullBtn.addEventListener('click', function () {
+    var on = !stage.classList.contains('is-full');
+    if (on) {
+      setFull(true);
+      if (stage.requestFullscreen) stage.requestFullscreen().catch(function () { /* 保留鋪滿畫面 */ });
+    } else {
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen();
+      setFull(false);
+    }
+  });
+  document.addEventListener('fullscreenchange', function () {
+    if (!document.fullscreenElement && stage.classList.contains('is-full')) setFull(false);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && stage.classList.contains('is-full')) setFull(false);
+  });
 
   /* ===== 視角按鈕 ===== */
   root.querySelectorAll('[data-view]').forEach(function (b) {
-    b.addEventListener('click', function () { flyTo(b.dataset.view); el.tip.hidden = true; });
-  });
-
-  /* ===== 結果與時光機 ===== */
-  function showResult(stars) {
-    var lv = cur.level;
-    el.resultStars.textContent = '⭐'.repeat(stars) + '☆'.repeat(3 - stars);
-    el.resultStars.setAttribute('aria-label', stars + ' 顆星');
-    el.resultTitle.textContent = '破案！第 ' + lv.id + ' 關「' + lv.title + '」';
-    el.resultExplain.textContent = lv.explain;
-    el.resultList.innerHTML = '';
-    lv.events.forEach(function (ev, k) {
-      var li = document.createElement('li');
-      li.innerHTML = '<strong>' + ev.icon + ' ' + ev.title + '</strong><span>' + ev.why + '</span>';
-      el.resultList.appendChild(li);
+    b.addEventListener('click', function () {
+      if (tiltOn) setTilt(false);
+      flyTo(b.dataset.view);
+      el.tip.hidden = true;
     });
-    var last = cur.index === LEVELS.length - 1;
-    el.next.hidden = last;
-    el.result.querySelector('.result-final').hidden = !last;
-    el.result.hidden = false;
-    el.result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
-
-  var replayTimer = null;
-  function stopReplay() {
-    if (replayTimer) { clearTimeout(replayTimer); replayTimer = null; }
-    controls.autoRotate = false;
-    el.caption.hidden = true;
-    stage.classList.remove('is-replaying');
-  }
-
-  function replay() {
-    stopReplay();
-    select(null);
-    var lv = cur.level;
-    var step = 0;
-    stage.classList.add('is-replaying');
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 1.2;
-    stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    flyTo('home');
-    function next() {
-      step++;
-      var st = simulate(lv, step);
-      var top = step === lv.events.length ? 3.05 : 3.5;
-      var fresh = buildBlock(st.units, top, step - 1);
-      fresh.forEach(function (m) {
-        m.material.transparent = true;
-        m.material.opacity = 0;
-        m.children.forEach(function (c) { c.material.opacity = 0; });
-      });
-      tween(600, function (k) {
-        fresh.forEach(function (m) {
-          m.material.opacity = k;
-          m.children.forEach(function (c) { c.material.opacity = k * 0.35; });
-          if (k >= 1) m.material.transparent = false;
-        });
-      });
-      var ev = lv.events[step - 1];
-      el.caption.hidden = false;
-      el.caption.innerHTML = '<span class="cap-step">' + step + ' / ' + lv.events.length + '</span> ' + ev.icon + ' ' + ev.title;
-      beep([440 + step * 60], 0.08, 'triangle');
-      if (step < lv.events.length) {
-        replayTimer = setTimeout(next, 1700);
-      } else {
-        replayTimer = setTimeout(function () {
-          stopReplay();
-          finalUnits = simulate(lv).units;
-          buildBlock(finalUnits, 3.05);
-        }, 2200);
-      }
-    }
-    next();
-  }
-
-  el.replay.addEventListener('click', replay);
-  el.next.addEventListener('click', function () {
-    if (cur.index < LEVELS.length - 1) {
-      startLevel(cur.index + 1);
-      root.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
   });
-  el.again.addEventListener('click', function () { startLevel(cur.index); });
-  el.resultClose.addEventListener('click', function () { el.result.hidden = true; });
 
   /* ===== 開始 ===== */
-  var firstOpen = 0;
-  for (var k = 0; k < LEVELS.length; k++) { if (unlocked(k) && !saved.stars[LEVELS[k].id]) { firstOpen = k; break; } }
+  function firstLevel() {
+    for (var k = 0; k < LEVELS.length; k++) { if (unlocked(k) && !saved.stars[LEVELS[k].id]) return k; }
+    return 0;
+  }
+  var start = firstLevel();
   var hashLv = /^#lv([1-6])$/.exec(location.hash);
-  if (hashLv && unlocked(+hashLv[1] - 1)) firstOpen = +hashLv[1] - 1;
-  startLevel(firstOpen);
+  if (hashLv && unlocked(+hashLv[1] - 1)) start = +hashLv[1] - 1;
+  root.dataset.mode = 'puzzle';
+  startLevel(start);
+  if (location.hash === '#workshop') setMode('workshop');
 
   document.getElementById('strata-reset').addEventListener('click', function () {
-    if (!window.confirm('要清除所有關卡的星星，從第 1 關重新開始嗎？')) return;
+    if (!window.confirm('要清除所有關卡的星星和工坊任務紀錄，從頭開始嗎？')) return;
     saved.stars = {};
+    saved.ws = {};
     save();
-    startLevel(0);
+    if (mode === 'puzzle') startLevel(0); else startMission(0);
   });
 
   // 給測試與老師除錯用
   window.StrataGame = {
     levels: LEVELS,
+    missions: MISSIONS,
     state: function () { return cur; },
+    ws: function () { return ws; },
+    busy: function () { return busy; },
     start: startLevel,
+    mode: setMode,
+    mission: startMission,
+    act: doAction,
+    drill: function (x, z) { drillAt(x, z); },
     solveOrder: function () { return cur.level.events.map(function (_, i) { return cur.letters[i]; }); }
   };
 })();
