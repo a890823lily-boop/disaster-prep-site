@@ -1,0 +1,1021 @@
+/* ===== 時間偵探：地層解謎 3D ===== */
+.strata-hero {
+  padding: 32px 0 4px;
+  background: linear-gradient(180deg, #f3e6d3 0%, var(--bg) 100%);
+}
+
+.strata-hero h1 {
+  font-size: clamp(1.6rem, 5.5vw, 2.3rem);
+}
+
+.strata-section {
+  padding-top: 12px;
+}
+
+.strata-game {
+  display: grid;
+  gap: 14px;
+}
+
+/* 關卡選單 */
+.strata-levels {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.level-chip {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  align-items: center;
+  text-align: left;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.level-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.level-chip.is-current {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.level-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.chip-num {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--bg-alt);
+  font-weight: 800;
+}
+
+.chip-name {
+  font-weight: 700;
+  font-size: 0.92rem;
+  line-height: 1.25;
+}
+
+.chip-stars {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  letter-spacing: 0.05em;
+}
+
+@media (min-width: 760px) {
+  .strata-levels {
+    grid-template-columns: repeat(6, 1fr);
+  }
+}
+
+/* 任務說明 */
+.strata-mission {
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+}
+
+.mission-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.strata-title {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.strata-law,
+.strata-found {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.strata-law {
+  background: #fff1d6;
+  color: #8a5300;
+}
+
+.strata-found {
+  background: #e4f1ff;
+  color: #1d5a8c;
+}
+
+.icon-btn {
+  margin-left: auto;
+  min-width: 40px;
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--card);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.strata-brief {
+  margin: 8px 0 0;
+}
+
+/* 3D 舞台 */
+.strata-stage {
+  position: relative;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 30%, #fdf8ef 0%, #d9e6ef 70%, #c3d3df 100%);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.strata-canvas {
+  height: min(62vh, 520px);
+  min-height: 320px;
+}
+
+.strata-canvas canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
+  cursor: grab;
+}
+
+.strata-canvas canvas:active {
+  cursor: grabbing;
+}
+
+.strata-tip {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(20, 24, 30, 0.72);
+  color: #fff;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: tip-bob 2.2s ease-in-out infinite;
+}
+
+.strata-tip[hidden] {
+  display: none;
+}
+
+@keyframes tip-bob {
+  50% { transform: translate(-50%, 4px); }
+}
+
+.strata-views {
+  position: absolute;
+  top: 50px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.strata-views button {
+  min-width: 52px;
+  min-height: 38px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #1f2933;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+}
+
+.strata-views button:hover {
+  background: #fff3e0;
+}
+
+.is-replaying .strata-views,
+.is-replaying .strata-tip {
+  display: none;
+}
+
+.strata-caption {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 8px 16px;
+  max-width: calc(100% - 24px);
+  border-radius: 12px;
+  background: rgba(20, 24, 30, 0.82);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.05rem;
+  text-align: center;
+}
+
+.strata-caption[hidden] {
+  display: none;
+}
+
+.cap-step {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e67e22;
+  font-size: 0.8rem;
+}
+
+.strata-info {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  padding: 12px 40px 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #1f2933;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  animation: info-in 0.2s ease-out;
+}
+
+.strata-info[hidden] {
+  display: none;
+}
+
+@keyframes info-in {
+  from { transform: translateY(12px); opacity: 0; }
+}
+
+.info-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.06);
+  color: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.info-name {
+  margin: 0 0 4px;
+  font-weight: 800;
+  font-size: 1.05rem;
+}
+
+.info-text {
+  margin: 0;
+  font-size: 0.93rem;
+  line-height: 1.5;
+}
+
+.info-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+
+.info-tag {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fde8d7;
+  color: #8a3c00;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.info-tag.info-link {
+  background: #e4f1ff;
+  color: #1d5a8c;
+}
+
+.strata-nogl {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg-alt);
+  text-align: center;
+}
+
+.strata-nogl[hidden] {
+  display: none;
+}
+
+/* 事件卡與時間軸 */
+.strata-board h3 {
+  margin: 4px 0 8px;
+  font-size: 1.05rem;
+}
+
+.strata-board h3 small {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  margin-left: 6px;
+}
+
+.card-pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 56px;
+  margin-bottom: 14px;
+}
+
+.pool-empty {
+  margin: 0;
+  align-self: center;
+  color: var(--text-muted);
+}
+
+.event-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 6px 12px 6px 6px;
+  border: 2px solid #d9c7a8;
+  border-radius: 12px;
+  background: #fffaf0;
+  color: #2b2118;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #d9c7a8;
+  transition: transform 0.1s;
+}
+
+.event-card:hover {
+  transform: translateY(-2px);
+}
+
+.event-card:active {
+  transform: translateY(1px);
+}
+
+.event-card.is-linked {
+  border-color: #e67e22;
+  background: #ffe9cc;
+  box-shadow: 0 0 0 3px rgba(230, 126, 34, 0.35);
+}
+
+.card-letter {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  background: #5b4636;
+  color: #fff;
+  font-size: 0.9rem;
+}
+
+.card-icon {
+  font-size: 1.1rem;
+}
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  counter-reset: none;
+}
+
+.slot {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 3px 6px;
+  border-radius: 12px;
+  background: var(--bg-alt);
+  border: 1px dashed var(--border);
+}
+
+.slot-num {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.slot-empty {
+  color: var(--text-muted);
+  font-weight: 700;
+  padding-left: 8px;
+}
+
+.slot .event-card {
+  justify-self: start;
+}
+
+@media (min-width: 900px) {
+  .strata-game {
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .strata-levels,
+  .strata-mission,
+  .strata-result {
+    grid-column: 1 / -1;
+  }
+}
+
+.strata-feedback {
+  min-height: 1.5em;
+  margin: 10px 0;
+  font-weight: 700;
+}
+
+.strata-feedback.is-wrong {
+  color: var(--primary);
+}
+
+.strata-feedback.is-hint {
+  color: #8a5300;
+}
+
+.strata-feedback.shake {
+  animation: shake 0.4s;
+}
+
+@keyframes shake {
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+.board-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.board-actions .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 結果 */
+.strata-result {
+  position: relative;
+  padding: 18px;
+  border-radius: var(--radius);
+  border: 2px solid #f0c36d;
+  background: #fffaf0;
+  color: #2b2118;
+  animation: info-in 0.3s ease-out;
+}
+
+.strata-result[hidden] {
+  display: none;
+}
+
+.result-stars {
+  margin: 0;
+  font-size: 2rem;
+  letter-spacing: 0.1em;
+}
+
+.result-title {
+  margin: 4px 0 8px;
+}
+
+.result-explain {
+  margin: 0 0 10px;
+}
+
+.result-list {
+  margin: 0 0 14px;
+  padding-left: 1.5em;
+}
+
+.result-list li {
+  margin-bottom: 6px;
+}
+
+.result-list strong {
+  display: block;
+}
+
+.result-list span {
+  color: #5f4b3a;
+  font-size: 0.92rem;
+}
+
+.result-final {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #e9f7ef;
+  font-weight: 700;
+}
+
+/* 定律手冊與老師說明 */
+.strata-laws {
+  margin-top: 20px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+.strata-laws summary {
+  font-weight: 800;
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.strata-laws dt {
+  margin-top: 10px;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.strata-laws dd {
+  margin: 2px 0 0;
+}
+
+.teacher-notes {
+  margin-top: 20px;
+}
+
+.teacher-notes h2 {
+  font-size: 1.15rem;
+}
+
+.teacher-notes li {
+  margin-bottom: 6px;
+}
+
+.link-btn {
+  background: none;
+  border: 0;
+  min-height: 44px;
+  padding: 8px;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.9rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (prefers-color-scheme: dark) {
+  .strata-hero {
+    background: linear-gradient(180deg, #2c2318 0%, var(--bg) 100%);
+  }
+
+  .strata-stage {
+    background: radial-gradient(ellipse at 50% 30%, #3a4048 0%, #22272e 75%, #1a1e24 100%);
+  }
+
+  .strata-law {
+    background: #4a3510;
+    color: #ffd894;
+  }
+
+  .strata-found {
+    background: #163049;
+    color: #a8d3ff;
+  }
+
+  .slot {
+    background: #1d2126;
+  }
+}
+
+@media (max-width: 480px) {
+  .strata-canvas {
+    height: 58vh;
+  }
+
+  .strata-tip {
+    font-size: 0.75rem;
+  }
+
+  .strata-views {
+    top: 46px;
+    right: 6px;
+  }
+
+  .strata-views button {
+    min-width: 46px;
+    min-height: 34px;
+    font-size: 0.78rem;
+  }
+
+  .chip-name {
+    font-size: 0.82rem;
+  }
+}
+
+/* ===== 模式切換 ===== */
+.mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+}
+
+.mode-tabs button {
+  min-height: 46px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.mode-tabs button[aria-selected="true"] {
+  background: var(--primary);
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+
+.strata-game[data-mode="puzzle"] [data-only="workshop"],
+.strata-game[data-mode="workshop"] [data-only="puzzle"] {
+  display: none !important;
+}
+
+.ws-missions {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+@media (min-width: 760px) {
+  .ws-missions {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}
+
+@media (min-width: 900px) {
+  .mode-tabs,
+  .ws-missions {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ===== 工具列 ===== */
+.strata-tools {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.tool-row,
+.slice-row {
+  pointer-events: auto;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(20, 24, 30, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.slice-row {
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  width: min(100%, 420px);
+}
+
+.slice-row[hidden] {
+  display: none;
+}
+
+.slice-row input {
+  flex: 1;
+  accent-color: #e67e22;
+  min-height: 30px;
+}
+
+.tool-row button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  min-height: 46px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 1.15rem;
+  line-height: 1.1;
+  cursor: pointer;
+}
+
+.tool-row button span {
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.tool-row button[aria-pressed="true"] {
+  background: #e67e22;
+}
+
+.tool-row button[hidden] {
+  display: none;
+}
+
+.strata-info {
+  bottom: 70px;
+}
+
+.is-drill .strata-canvas canvas {
+  cursor: crosshair;
+}
+
+.is-replaying .strata-tools,
+.is-animating .strata-tools {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.is-replaying .strata-tools * ,
+.is-animating .strata-tools * {
+  pointer-events: none;
+}
+
+.strata-toast {
+  position: absolute;
+  left: 50%;
+  top: 54px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 90px);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(20, 24, 30, 0.86);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: center;
+  z-index: 3;
+}
+
+.strata-toast[hidden] {
+  display: none;
+}
+
+.pip-frame {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  border: 3px solid #e67e22;
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+.pip-frame[hidden] {
+  display: none;
+}
+
+.pip-frame span {
+  position: absolute;
+  left: -3px;
+  bottom: -26px;
+  padding: 2px 8px;
+  border-radius: 0 0 8px 8px;
+  background: #e67e22;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.strata-game[data-mode="workshop"] .strata-tip {
+  display: none;
+}
+
+/* 全螢幕 */
+.strata-stage.is-full {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  border-radius: 0;
+  border: 0;
+}
+
+.strata-stage.is-full .strata-canvas {
+  height: 100%;
+  height: 100dvh;
+  min-height: 0;
+}
+
+html.strata-noscroll,
+html.strata-noscroll body {
+  overflow: hidden;
+}
+
+/* ===== 工坊面板 ===== */
+.ws-panel h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 8px;
+  font-size: 1.02rem;
+}
+
+.ws-panel h3 small {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.ws-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.ws-actions button {
+  min-height: 46px;
+  padding: 6px 8px;
+  border: 2px solid #d9c7a8;
+  border-radius: 12px;
+  background: #fffaf0;
+  color: #2b2118;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #d9c7a8;
+}
+
+.ws-actions button:hover {
+  border-color: #e67e22;
+}
+
+.ws-actions button:active {
+  transform: translateY(1px);
+}
+
+.seg {
+  display: inline-flex;
+  border: 2px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.seg button {
+  min-width: 40px;
+  min-height: 32px;
+  border: 0;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.seg button[aria-pressed="true"] {
+  background: var(--primary);
+  color: #fff;
+}
+
+.ws-history {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.ws-history li {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg-alt);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.ws-history li.is-linked {
+  background: #ffe9cc;
+  color: #2b2118;
+  box-shadow: 0 0 0 2px #e67e22 inset;
+}
+
+.hist-num {
+  display: inline-block;
+  min-width: 2.2em;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: #5b4636;
+  color: #fff;
+  text-align: center;
+  font-size: 0.78rem;
+}
+
+.ws-feedback {
+  min-height: 1.5em;
+  font-weight: 700;
+}
+
+.ws-feedback.is-done {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #e9f7ef;
+  color: #1e6b3d;
+}
+
+.ws-feedback.is-hint {
+  color: #8a5300;
+}
+
+@media (max-width: 480px) {
+  .tool-row button {
+    min-width: 50px;
+  }
+
+  .ws-actions button {
+    font-size: 0.84rem;
+    padding: 6px 4px;
+  }
+}
+
+/* 手機工坊：3D 畫面固定在上方，按下面的動作按鈕時也看得到動畫 */
+@media (max-width: 899px) {
+  .strata-game[data-mode="workshop"] .strata-stage:not(.is-full) {
+    position: sticky;
+    top: calc(var(--header-h) + 4px);
+    z-index: 20;
+  }
+
+  .strata-game[data-mode="workshop"] .strata-stage:not(.is-full) .strata-canvas {
+    height: 46vh;
+    min-height: 260px;
+  }
+}
+
+.strata-game[data-mode="workshop"] .strata-caption {
+  top: auto;
+  bottom: 70px;
+}
+
+@media (max-width: 899px) {
+  .strata-game[data-mode="workshop"] .strata-caption {
+    bottom: auto;
+    top: 10px;
+    left: auto;
+    right: 70px;
+    transform: none;
+    max-width: calc(100% - 46% - 70px);
+    padding: 6px 10px;
+    font-size: 0.8rem;
+    text-align: left;
+  }
+}
